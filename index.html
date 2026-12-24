@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>台灣節日排假表</title>
-  <!-- 用於一鍵匯出圖片 (離線時仍可使用內建純淨截圖模式) -->
+  <title>台灣節日多人排假表</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-database-compat.js"></script>
   <style>
     :root {
       --bg: #f3f4f6;
@@ -40,7 +41,26 @@
       margin: 0 auto;
     }
 
-    /* 頂部控制面板 */
+    .sync-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+      color: var(--muted);
+    }
+
+    .sync-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .control-panel {
       background: var(--card);
       border-radius: var(--radius);
@@ -114,7 +134,6 @@
       border: 1px solid #fecaca;
     }
 
-    /* 人員選擇按鈕區 */
     .people-bar {
       display: flex;
       flex-wrap: wrap;
@@ -170,7 +189,6 @@
       border-color: #111827;
     }
 
-    /* 新增人員列 */
     .add-person-row {
       display: flex;
       gap: 8px;
@@ -193,7 +211,6 @@
       background: #fff;
     }
 
-    /* 截圖主卡片區域 */
     .capture-card {
       background: var(--card);
       border-radius: var(--radius);
@@ -201,7 +218,6 @@
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
     }
 
-    /* 月曆標頭 */
     .cal-header {
       display: flex;
       justify-content: space-between;
@@ -259,7 +275,6 @@
       justify-content: center;
     }
 
-    /* 星期列 */
     .weekdays {
       display: grid;
       grid-template-columns: repeat(7, 1fr);
@@ -277,7 +292,6 @@
       color: var(--holiday);
     }
 
-    /* 日曆格子 */
     .calendar-grid {
       display: grid;
       grid-template-columns: repeat(7, 1fr);
@@ -350,7 +364,6 @@
       word-break: keep-all;
     }
 
-    /* 格子內的人員標籤 */
     .assigned-list {
       display: flex;
       flex-direction: column;
@@ -371,7 +384,6 @@
       line-height: 1.15;
     }
 
-    /* 下方排假統計總表 */
     .summary-section {
       margin-top: 14px;
       padding-top: 12px;
@@ -439,12 +451,12 @@
       word-break: break-all;
     }
 
-    /* 截圖模式狀態 */
     body.screenshot-mode {
       background: #e5e7eb;
       padding: 12px 8px 70px;
     }
 
+    body.screenshot-mode .sync-bar,
     body.screenshot-mode .control-panel,
     body.screenshot-mode .month-nav,
     body.screenshot-mode .edit-hint {
@@ -490,34 +502,16 @@
       text-align: center;
     }
 
-    /* 手機小螢幕微調 */
     @media (max-width: 480px) {
-      body {
-        padding: 8px;
-      }
-      .capture-card {
-        padding: 12px 8px;
-      }
-      .day-cell {
-        min-height: 62px;
-        padding: 3px 2px;
-      }
-      .day-num {
-        font-size: 12px;
-      }
-      .holiday-name {
-        font-size: 9px;
-      }
-      .assigned-pill {
-        font-size: 10px;
-        padding: 1px 2px;
-      }
-      .summary-grid {
-        grid-template-columns: 1fr;
-      }
+      body { padding: 8px; }
+      .capture-card { padding: 12px 8px; }
+      .day-cell { min-height: 62px; padding: 3px 2px; }
+      .day-num { font-size: 12px; }
+      .holiday-name { font-size: 9px; }
+      .assigned-pill { font-size: 10px; padding: 1px 2px; }
+      .summary-grid { grid-template-columns: 1fr; }
     }
 
-    /* 提示訊息 Toast */
     .toast {
       position: fixed;
       top: 16px;
@@ -546,7 +540,11 @@
   <div class="toast" id="toast"></div>
 
   <div class="container">
-    <!-- 控制區：選擇人員、新增人員、切換截圖 -->
+    <div class="sync-bar">
+      <span class="sync-status" id="syncStatus">🟡 連線中...</span>
+      <span style="font-size: 11px;">多人即時共用版</span>
+    </div>
+
     <div class="control-panel">
       <div class="panel-header">
         <span class="panel-title">👇 點選人員後，再點下方日期排假</span>
@@ -558,17 +556,14 @@
         </div>
       </div>
 
-      <!-- 人員按鈕列表 -->
       <div class="people-bar" id="peopleBar"></div>
 
-      <!-- 新增人員 -->
       <div class="add-person-row">
         <input type="text" id="newPersonName" placeholder="輸入新人員名字（例：小明）" maxlength="10" />
         <button class="btn-sm btn-primary" onclick="addPerson()">＋ 新增人員</button>
       </div>
     </div>
 
-    <!-- 截圖區域卡片 -->
     <div class="capture-card" id="captureArea">
       <div class="cal-header">
         <div class="cal-title-wrap">
@@ -594,7 +589,6 @@
 
       <div class="calendar-grid" id="calendarGrid"></div>
 
-      <!-- 休假明細總表（截圖超實用） -->
       <div class="summary-section">
         <div class="summary-title">
           <span>📋 本月排假明細</span>
@@ -605,19 +599,18 @@
     </div>
 
     <div class="edit-hint">
-      提示：點擊標題「排假休假表」可直接修改名稱；再點一次同一天即可取消該員休假。
+      提示：點擊標題「排假休假表」可直接修改；再點一次同一天即可取消該員休假。
     </div>
   </div>
 
-  <!-- 退出截圖模式按鈕 -->
   <button class="exit-screenshot-bar" onclick="exitScreenshotMode()">
     ✕ 退出截圖模式（返回編輯）
   </button>
 
   <script>
-    // 台灣 2026 & 2027 國定假日與補假資料（依人事行政總處行事曆）
+    const FIREBASE_DB_URL = "https://park20holiday-default-rtdb.asia-southeast1.firebasedatabase.app";
+
     const TAIWAN_HOLIDAYS = {
-      // 2026 (民國115年)
       "2026-01-01": "元旦",
       "2026-02-16": "除夕",
       "2026-02-17": "春節",
@@ -640,7 +633,6 @@
       "2026-10-26": "補假",
       "2026-12-25": "行憲紀念",
 
-      // 2027 (民國116年)
       "2027-01-01": "元旦",
       "2027-02-04": "小年夜",
       "2027-02-05": "除夕",
@@ -667,7 +659,6 @@
       "2027-12-31": "補假"
     };
 
-    // 其他年份固定陽曆國定假日備援
     const FIXED_SOLAR_HOLIDAYS = {
       "01-01": "元旦",
       "02-28": "228",
@@ -680,46 +671,28 @@
     };
 
     const PALETTE = [
-      "#e11d48", // 玫瑰紅
-      "#2563eb", // 寶藍
-      "#059669", // 翠綠
-      "#d97706", // 琥珀橘
-      "#7c3aed", // 紫羅蘭
-      "#0891b2", // 青藍
-      "#db2777", // 桃紅
-      "#4f46e5", // 靛藍
-      "#65a30d", // 萊姆綠
-      "#ea580c"  // 深橘
+      "#e11d48", "#2563eb", "#059669", "#d97706", "#7c3aed",
+      "#0891b2", "#db2777", "#4f46e5", "#65a30d", "#ea580c"
     ];
 
-    const STORAGE_KEY = "tw_holiday_scheduler_v1";
+    const LOCAL_FALLBACK_KEY = "tw_holiday_scheduler_v2";
 
-    // 狀態管理
-    let state = loadState();
+    let state = {
+      title: "排假休假表",
+      people: {},
+      assignments: {}
+    };
+
     let now = new Date();
     let currentYear = now.getFullYear();
-    let currentMonth = now.getMonth(); // 0-11
-    let activeTool = state.people.length > 0 ? state.people[0].id : "eraser";
+    let currentMonth = now.getMonth();
+    let activeTool = "eraser";
     let manageMode = false;
+    let dbRef = null;
+    let isCloudMode = false;
 
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch (e) {}
-      return {
-        title: "排假休假表",
-        people: [
-          { id: "p1", name: "小明", color: PALETTE[0] },
-          { id: "p2", name: "小華", color: PALETTE[1] },
-          { id: "p3", name: "小美", color: PALETTE[2] }
-        ],
-        assignments: {} // { "2026-12-25": ["p1", "p2"] }
-      };
-    }
-
-    function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    function setSyncStatus(text) {
+      document.getElementById("syncStatus").textContent = text;
     }
 
     function showToast(msg) {
@@ -727,7 +700,113 @@
       el.textContent = msg;
       el.classList.add("show");
       clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.remove("show"), 2200);
+      el._timer = setTimeout(() => el.classList.remove("show"), 2300);
+    }
+
+    function getPeopleArray() {
+      return Object.entries(state.people || {})
+        .map(([id, data]) => ({ id, ...data }))
+        .sort((a, b) => (a.order || 0) - (b.order || 0));
+    }
+
+    function initDataSource() {
+      const url = FIREBASE_DB_URL.trim();
+      if (!url) {
+        isCloudMode = false;
+        setSyncStatus("⚪ 單機模式（尚未填入 Firebase 網址）");
+        loadLocalFallback();
+        renderAll();
+        return;
+      }
+
+      try {
+        firebase.initializeApp({ databaseURL: url });
+        dbRef = firebase.database().ref("holiday_schedule");
+        isCloudMode = true;
+
+        firebase.database().ref(".info/connected").on("value", (snap) => {
+          if (snap.val() === true) {
+            setSyncStatus("🟢 雲端即時同步中");
+          } else {
+            setSyncStatus("🟡 連線中...");
+          }
+        });
+
+        dbRef.on("value", (snapshot) => {
+          const val = snapshot.val();
+          if (!val) {
+            const defaultData = {
+              title: "排假休假表",
+              people: {
+                p1: { name: "小明", color: PALETTE[0], order: 1 },
+                p2: { name: "小華", color: PALETTE[1], order: 2 },
+                p3: { name: "小美", color: PALETTE[2], order: 3 }
+              },
+              assignments: {}
+            };
+            dbRef.set(defaultData).catch(handleCloudError);
+            return;
+          }
+
+          state = {
+            title: val.title || "排假休假表",
+            people: val.people || {},
+            assignments: val.assignments || {}
+          };
+
+          const titleEl = document.getElementById("scheduleTitle");
+          if (document.activeElement !== titleEl) {
+            titleEl.value = state.title;
+          }
+
+          ensureActiveTool();
+          renderAll();
+        }, handleCloudError);
+
+      } catch (err) {
+        isCloudMode = false;
+        setSyncStatus("🔴 Firebase 設定有誤，已切換單機模式");
+        loadLocalFallback();
+        renderAll();
+      }
+    }
+
+    function handleCloudError(err) {
+      console.error(err);
+      setSyncStatus("🔴 無法讀寫雲端（請確認 Firebase Rules 已設為 true）");
+      showToast("雲端權限錯誤，請確認 Firebase Rules！");
+    }
+
+    function loadLocalFallback() {
+      try {
+        const raw = localStorage.getItem(LOCAL_FALLBACK_KEY);
+        if (raw) {
+          state = JSON.parse(raw);
+        } else {
+          state = {
+            title: "排假休假表",
+            people: {
+              p1: { name: "小明", color: PALETTE[0], order: 1 },
+              p2: { name: "小華", color: PALETTE[1], order: 2 },
+              p3: { name: "小美", color: PALETTE[2], order: 3 }
+            },
+            assignments: {}
+          };
+        }
+      } catch (e) {}
+      document.getElementById("scheduleTitle").value = state.title || "排假休假表";
+      ensureActiveTool();
+    }
+
+    function saveLocalFallback() {
+      localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(state));
+    }
+
+    function ensureActiveTool() {
+      const list = getPeopleArray();
+      if (activeTool !== "eraser" && !state.people[activeTool]) {
+        activeTool = list.length > 0 ? list[0].id : "eraser";
+      }
     }
 
     function getHolidayName(year, monthIndex, day) {
@@ -744,8 +823,9 @@
     function renderPeopleBar() {
       const bar = document.getElementById("peopleBar");
       bar.innerHTML = "";
+      const peopleArr = getPeopleArray();
 
-      state.people.forEach((p) => {
+      peopleArr.forEach((p) => {
         const btn = document.createElement("button");
         btn.className = "person-btn" + (activeTool === p.id && !manageMode ? " active" : "");
         btn.style.backgroundColor = p.color;
@@ -782,40 +862,57 @@
         input.focus();
         return;
       }
-      if (state.people.some((p) => p.name === name)) {
+
+      const peopleArr = getPeopleArray();
+      if (peopleArr.some((p) => p.name === name)) {
         showToast("已經有這個名字囉！");
         return;
       }
 
-      const usedColors = state.people.map((p) => p.color);
-      const nextColor = PALETTE.find((c) => !usedColors.includes(c)) || PALETTE[state.people.length % PALETTE.length];
-
+      const usedColors = peopleArr.map((p) => p.color);
+      const nextColor = PALETTE.find((c) => !usedColors.includes(c)) || PALETTE[peopleArr.length % PALETTE.length];
       const newId = "p_" + Date.now();
-      state.people.push({ id: newId, name, color: nextColor });
+      const newPerson = { name, color: nextColor, order: Date.now() };
+
       activeTool = newId;
       manageMode = false;
       document.getElementById("toggleManageBtn").textContent = "管理人員";
+      document.getElementById("toggleManageBtn").className = "btn-sm btn-outline";
       input.value = "";
-      saveState();
-      renderPeopleBar();
-      renderSummary();
+
+      if (isCloudMode) {
+        dbRef.child("people/" + newId).set(newPerson).catch(handleCloudError);
+      } else {
+        state.people[newId] = newPerson;
+        saveLocalFallback();
+        renderAll();
+      }
       showToast(`已新增「${name}」`);
     }
 
     function deletePerson(id, name) {
       if (!confirm(`確定要移除「${name}」嗎？（該員已排的假日也會一併清除）`)) return;
-      state.people = state.people.filter((p) => p.id !== id);
-      Object.keys(state.assignments).forEach((dateKey) => {
-        state.assignments[dateKey] = state.assignments[dateKey].filter((pid) => pid !== id);
-        if (state.assignments[dateKey].length === 0) {
-          delete state.assignments[dateKey];
-        }
-      });
-      if (activeTool === id) {
-        activeTool = state.people.length > 0 ? state.people[0].id : "eraser";
+
+      if (isCloudMode) {
+        const updates = {};
+        updates["people/" + id] = null;
+        Object.keys(state.assignments || {}).forEach((dateKey) => {
+          if (state.assignments[dateKey] && state.assignments[dateKey][id]) {
+            updates[`assignments/${dateKey}/${id}`] = null;
+          }
+        });
+        dbRef.update(updates).catch(handleCloudError);
+      } else {
+        delete state.people[id];
+        Object.keys(state.assignments).forEach((dateKey) => {
+          if (state.assignments[dateKey]) {
+            delete state.assignments[dateKey][id];
+          }
+        });
+        ensureActiveTool();
+        saveLocalFallback();
+        renderAll();
       }
-      saveState();
-      renderAll();
       showToast(`已移除「${name}」`);
     }
 
@@ -832,38 +929,50 @@
         showToast("請先點選「完成管理」再排假");
         return;
       }
+
       if (activeTool === "eraser") {
         if (state.assignments[dateKey]) {
-          delete state.assignments[dateKey];
-          saveState();
-          renderCalendar();
-          renderSummary();
+          if (isCloudMode) {
+            dbRef.child("assignments/" + dateKey).remove().catch(handleCloudError);
+          } else {
+            delete state.assignments[dateKey];
+            saveLocalFallback();
+            renderCalendar();
+            renderSummary();
+          }
         }
         return;
       }
 
-      if (!state.people.some((p) => p.id === activeTool)) {
+      if (!state.people[activeTool]) {
         showToast("請先新增或選擇人員");
         return;
       }
 
-      const list = state.assignments[dateKey] || [];
-      const idx = list.indexOf(activeTool);
-      if (idx >= 0) {
-        list.splice(idx, 1);
-      } else {
-        list.push(activeTool);
-      }
+      const currentDayMap = state.assignments[dateKey] || {};
+      const exists = !!currentDayMap[activeTool];
 
-      if (list.length === 0) {
-        delete state.assignments[dateKey];
+      if (isCloudMode) {
+        const ref = dbRef.child(`assignments/${dateKey}/${activeTool}`);
+        if (exists) {
+          ref.remove().catch(handleCloudError);
+        } else {
+          ref.set(true).catch(handleCloudError);
+        }
       } else {
-        state.assignments[dateKey] = list;
+        if (!state.assignments[dateKey]) state.assignments[dateKey] = {};
+        if (exists) {
+          delete state.assignments[dateKey][activeTool];
+          if (Object.keys(state.assignments[dateKey]).length === 0) {
+            delete state.assignments[dateKey];
+          }
+        } else {
+          state.assignments[dateKey][activeTool] = true;
+        }
+        saveLocalFallback();
+        renderCalendar();
+        renderSummary();
       }
-
-      saveState();
-      renderCalendar();
-      renderSummary();
     }
 
     function renderCalendar() {
@@ -876,17 +985,16 @@
       const firstDay = new Date(currentYear, currentMonth, 1).getDay();
       const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
       const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const peopleArr = getPeopleArray();
 
       let holidayCount = 0;
 
-      // 前置空白格
       for (let i = 0; i < firstDay; i++) {
         const empty = document.createElement("div");
         empty.className = "day-cell empty";
         grid.appendChild(empty);
       }
 
-      // 每一天
       for (let day = 1; day <= daysInMonth; day++) {
         const mm = String(currentMonth + 1).padStart(2, "0");
         const dd = String(day).padStart(2, "0");
@@ -920,14 +1028,13 @@
 
         cell.appendChild(top);
 
-        // 排假人員標籤
-        const assignedIds = state.assignments[dateKey] || [];
-        if (assignedIds.length > 0) {
+        const dayAssignMap = state.assignments[dateKey] || {};
+        const assignedPeople = peopleArr.filter((p) => dayAssignMap[p.id]);
+
+        if (assignedPeople.length > 0) {
           const listEl = document.createElement("div");
           listEl.className = "assigned-list";
-          assignedIds.forEach((pid) => {
-            const person = state.people.find((p) => p.id === pid);
-            if (!person) return;
+          assignedPeople.forEach((person) => {
             const pill = document.createElement("div");
             pill.className = "assigned-pill";
             pill.style.backgroundColor = person.color;
@@ -951,15 +1058,15 @@
 
       const prefix = `${currentYear}-${String(currentMonth + 1).padStart(2, "0")}-`;
       const weekNames = ["日", "一", "二", "三", "四", "五", "六"];
+      const peopleArr = getPeopleArray();
 
-      state.people.forEach((person) => {
-        const dates = Object.keys(state.assignments)
-          .filter((k) => k.startsWith(prefix) && state.assignments[k].includes(person.id))
+      peopleArr.forEach((person) => {
+        const dates = Object.keys(state.assignments || {})
+          .filter((k) => k.startsWith(prefix) && state.assignments[k] && state.assignments[k][person.id])
           .sort();
 
         const formattedDates = dates.map((d) => {
-          const parts = d.split("-");
-          const dayNum = parseInt(parts[2], 10);
+          const dayNum = parseInt(d.split("-")[2], 10);
           const wk = weekNames[new Date(currentYear, currentMonth, dayNum).getDay()];
           const hName = getHolidayName(currentYear, currentMonth, dayNum);
           return `${currentMonth + 1}/${dayNum}(${wk}${hName ? "・" + hName : ""})`;
@@ -1005,18 +1112,23 @@
 
     function clearCurrentMonth() {
       const prefix = `${currentYear}-${String(currentMonth + 1).padStart(2, "0")}-`;
-      const hasData = Object.keys(state.assignments).some((k) => k.startsWith(prefix));
-      if (!hasData) {
+      const keysToRemove = Object.keys(state.assignments || {}).filter((k) => k.startsWith(prefix));
+      if (keysToRemove.length === 0) {
         showToast("本月目前沒有排假資料");
         return;
       }
-      if (!confirm(`確定要清空 ${currentYear}年${currentMonth + 1}月 的所有排假嗎？`)) return;
-      Object.keys(state.assignments).forEach((k) => {
-        if (k.startsWith(prefix)) delete state.assignments[k];
-      });
-      saveState();
-      renderCalendar();
-      renderSummary();
+      if (!confirm(`確定要清空 ${currentYear}年${currentMonth + 1}月 所有人的排假嗎？`)) return;
+
+      if (isCloudMode) {
+        const updates = {};
+        keysToRemove.forEach((k) => { updates[k] = null; });
+        dbRef.child("assignments").update(updates).catch(handleCloudError);
+      } else {
+        keysToRemove.forEach((k) => delete state.assignments[k]);
+        saveLocalFallback();
+        renderCalendar();
+        renderSummary();
+      }
       showToast("已清空本月排假");
     }
 
@@ -1064,7 +1176,7 @@
     }
 
     function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (m) => ({
+      return String(str).replace(/[&<>"']/g, (m) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       }[m]));
     }
@@ -1075,20 +1187,25 @@
       renderSummary();
     }
 
-    // 標題自動儲存
+    let titleTimer = null;
     const titleInput = document.getElementById("scheduleTitle");
-    titleInput.value = state.title || "排假休假表";
     titleInput.addEventListener("input", () => {
       state.title = titleInput.value;
-      saveState();
+      clearTimeout(titleTimer);
+      titleTimer = setTimeout(() => {
+        if (isCloudMode) {
+          dbRef.child("title").set(state.title).catch(handleCloudError);
+        } else {
+          saveLocalFallback();
+        }
+      }, 500);
     });
 
-    // Enter 快速新增人員
     document.getElementById("newPersonName").addEventListener("keydown", (e) => {
       if (e.key === "Enter") addPerson();
     });
 
-    renderAll();
+    initDataSource();
   </script>
 </body>
 </html>
